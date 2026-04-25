@@ -68,6 +68,24 @@ int main() {
     s3 = s;
     assert(s3.size() == s.size());
 
+    // --- Move constructor / assignment ---
+    Set moved = std::move(s2);
+    assert(moved.size() == s3.size());
+    for (uint16_t i = 0; i < 110; ++i) {
+        if (s3.contains(i)) {
+            assert(moved.contains(i));
+        }
+    }
+
+    Set movedAssigned;
+    movedAssigned = std::move(s3);
+    assert(movedAssigned.size() == moved.size());
+    for (uint16_t i = 0; i < 110; ++i) {
+        if (moved.contains(i)) {
+            assert(movedAssigned.contains(i));
+        }
+    }
+
     // --- Clear ---
     s.clear();
     assert(s.empty());

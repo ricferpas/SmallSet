@@ -22,7 +22,6 @@ struct Workload {
     std::vector<Value> erases;
 };
 
-template <typename Set>
 struct Result {
     double insertNsPerOp;
     double containsNsPerOp;
@@ -31,7 +30,7 @@ struct Result {
 };
 
 template <typename Set>
-Result<Set> runWorkload(const Workload& workload, std::size_t iterations) {
+Result runWorkload(const Workload& workload, std::size_t iterations) {
     std::size_t checksum = 0;
 
     const auto insertStart = Clock::now();
@@ -79,26 +78,6 @@ Result<Set> runWorkload(const Workload& workload, std::size_t iterations) {
         checksum
     };
 }
-
-template <typename T>
-class StdSetAdapter {
-public:
-    std::pair<bool, bool> insert(const T& value) {
-        auto [it, inserted] = set_.insert(value);
-        return {true, inserted};
-    }
-
-    bool contains(const T& value) const {
-        return set_.find(value) != set_.end();
-    }
-
-    bool erase(const T& value) {
-        return set_.erase(value) > 0;
-    }
-
-private:
-    std::set<T> set_;
-};
 
 Workload makeShuffledRangeWorkload(
     std::string name,
@@ -161,7 +140,7 @@ int main() {
 
     for (const Workload& workload : workloads) {
         const auto small = runWorkload<SmallSet<Value, kInlineCapacity>>(workload, kIterations);
-        const auto stdset = runWorkload<StdSetAdapter<Value>>(workload, kIterations);
+        const auto stdset = runWorkload<std::set<Value>>(workload, kIterations);
 
         printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.eraseNsPerOp);
         printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.eraseNsPerOp);
