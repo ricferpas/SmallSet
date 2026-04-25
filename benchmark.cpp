@@ -117,7 +117,7 @@ void printResultRow(const std::string& name, const std::string& impl, double ins
 }  // namespace
 
 int main() {
-    constexpr std::size_t kIterations = 200000;
+    constexpr std::size_t kIterations = 1000000;
     constexpr std::size_t kInlineCapacity = 8;
 
     std::mt19937 rng(123456789u);
