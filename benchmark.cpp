@@ -17,6 +17,7 @@ using Value = uint16_t;
 
 struct Workload {
     std::string name;
+    std::size_t setSize;
     std::vector<Value> inserts;
     std::vector<Value> queries;
     std::vector<Value> erases;
@@ -88,7 +89,7 @@ Workload makeShuffledRangeWorkload(
 ) {
     Workload workload;
     workload.name = std::move(name);
-
+    workload.setSize = setSize;
     workload.inserts.resize(setSize);
     for (std::size_t i = 0; i < setSize; ++i) {
         workload.inserts[i] = static_cast<Value>(i);
@@ -117,7 +118,7 @@ void printResultRow(const std::string& name, const std::string& impl, double ins
 }  // namespace
 
 int main() {
-    constexpr std::size_t kIterations = 1000000;
+    constexpr std::size_t kIterations = 50000000;
     constexpr std::size_t kInlineCapacity = 16;
 
     std::mt19937 rng(123456789u);
@@ -130,7 +131,7 @@ int main() {
     };
 
     std::cout << "Benchmark: SmallSet<uint32_t, " << kInlineCapacity << "> vs std::set<uint32_t>\n";
-    std::cout << "Iterations per workload: " << kIterations << "\n\n";
+    std::cout << "Iterations per workload: " << kIterations << " / setSize\n\n";
     std::cout << std::left << std::setw(18) << "workload"
               << std::setw(14) << "implementation"
               << std::right << std::setw(14) << "insert ns/op"
@@ -140,8 +141,8 @@ int main() {
     std::cout << std::string(62, '-') << '\n';
 
     for (const Workload& workload : workloads) {
-        const auto small = runWorkload<SmallSet<Value, kInlineCapacity>>(workload, kIterations);
-        const auto stdset = runWorkload<std::set<Value>>(workload, kIterations);
+        const auto small = runWorkload<SmallSet<Value, kInlineCapacity>>(workload, kIterations / workload.setSize);
+        const auto stdset = runWorkload<std::set<Value>>(workload, kIterations / workload.setSize);
 
         printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.eraseNsPerOp);
         printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.eraseNsPerOp);
