@@ -13,7 +13,7 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using Value = uint32_t;
+using Value = uint16_t;
 
 struct Workload {
     std::string name;
@@ -118,13 +118,14 @@ void printResultRow(const std::string& name, const std::string& impl, double ins
 
 int main() {
     constexpr std::size_t kIterations = 1000000;
-    constexpr std::size_t kInlineCapacity = 8;
+    constexpr std::size_t kInlineCapacity = 16;
 
     std::mt19937 rng(123456789u);
     const std::vector<Workload> workloads = {
         makeShuffledRangeWorkload("tiny(4)", 4, 8, 2, rng),
         makeShuffledRangeWorkload("inline(8)", 8, 16, 4, rng),
-        makeShuffledRangeWorkload("spill(16)", 16, 32, 8, rng),
+        makeShuffledRangeWorkload("inline(16)", 16, 32, 8, rng),
+        makeShuffledRangeWorkload("spill(32)", 32, 64, 16, rng),
         makeShuffledRangeWorkload("larger(64)", 64, 128, 32, rng)
     };
 
