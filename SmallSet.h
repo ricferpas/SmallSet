@@ -1,7 +1,6 @@
 #pragma once
 #include <array>
 #include <cstddef>
-#include <new>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -44,26 +43,22 @@ class SmallSet {
     void destroy() noexcept {
         if (isSmall()) {
             destroySmallElements();
-            return;
+        } else {
+          delete storage.large;
         }
-
-        delete storage.large;
     }
 
     void ensureLarge() {
-        if (!isSmall()) {
-            return;
-        }
-
-        auto* newSet = new std::set<T, Compare>();
-
-        for (std::size_t i = 0; i < smallSize; ++i) {
+        if (isSmall()) {
+          auto* newSet = new std::set<T, Compare>();          
+          for (std::size_t i = 0; i < smallSize; ++i) {
             newSet->insert(std::move(storage.small[i]));
-        }
-        destroySmallElements();
+          }
+          destroySmallElements();
 
-        storage.large = newSet;
-        smallSize = N + 1; // mark as large
+          storage.large = newSet;
+          smallSize = N + 1; // mark as large
+        }
     }
 
     void copyFrom(const SmallSet& other) {
@@ -73,29 +68,27 @@ class SmallSet {
             for (std::size_t i = 0; i < smallSize; ++i) {
                 std::construct_at(smallData() + i, other.storage.small[i]);
             }
-            return;
+        } else {
+          storage.large = new std::set<T, Compare>(*other.storage.large);
+          smallSize = N + 1;
         }
-
-        storage.large = new std::set<T, Compare>(*other.storage.large);
-        smallSize = N + 1;
     }
 
     void moveFrom(SmallSet&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
         if (other.isSmall()) {
-            constructSmall();
-            smallSize = other.smallSize;
-            for (std::size_t i = 0; i < smallSize; ++i) {
-                std::construct_at(smallData() + i, std::move(other.storage.small[i]));
-            }
-            other.destroySmallElements();
-            other.smallSize = 0;
-            return;
+          constructSmall();
+          smallSize = other.smallSize;
+          for (std::size_t i = 0; i < smallSize; ++i) {
+            std::construct_at(smallData() + i, std::move(other.storage.small[i]));
+          }
+          other.destroySmallElements();
+          other.smallSize = 0;
+        } else {
+          storage.large = other.storage.large;
+          smallSize = N + 1;
+          other.constructSmall();
+          other.smallSize = 0;
         }
-
-        storage.large = other.storage.large;
-        smallSize = N + 1;
-        other.constructSmall();
-        other.smallSize = 0;
     }
 
 public:
@@ -152,8 +145,9 @@ public:
                     return true;
             }
             return false;
+        } else {
+          return storage.large->contains(value);
         }
-        return storage.large->contains(value);
     }
 
     std::pair<bool, bool> insert(const T& value) {
@@ -175,9 +169,9 @@ public:
                 }
             }
             return false;
+        } else {
+          return storage.large->erase(value) > 0;
         }
-
-        return storage.large->erase(value) > 0;
     }
 
     void clear() {
