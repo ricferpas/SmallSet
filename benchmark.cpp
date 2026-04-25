@@ -6,10 +6,12 @@
 #include <random>
 #include <set>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "git_describe.h"
 #include "SmallSet.h"
+#include "SmallUnorderedSet.h"
 
 namespace {
 
@@ -132,11 +134,16 @@ int main() {
     };
 
     using SmallType = SmallSet<Value, kInlineCapacity>;
+    using SmallUnorderedType = SmallUnorderedSet<Value, kInlineCapacity>;
     using StdType = std::set<Value>;
+    using StdUnorderedType = std::unordered_set<Value>;
 
-    std::cout << "Benchmark: SmallSet<uint16_t, " << kInlineCapacity << "> vs std::set<uint16_t>  ";
+    std::cout << "Benchmark: small-buffer set variants<uint16_t, " << kInlineCapacity << ">  ";
     std::cout << git_describe << "\n";
-    std::cout << sizeof(SmallType) << " vs " << sizeof(StdType) << "\n";
+    std::cout << "sizeof(SmallSet)=" << sizeof(SmallType)
+              << " sizeof(std::set)=" << sizeof(StdType)
+              << " sizeof(SmallUnorderedSet)=" << sizeof(SmallUnorderedType)
+              << " sizeof(std::unordered_set)=" << sizeof(StdUnorderedType) << "\n";
     std::cout << "Iterations per workload: " << kIterations << " / setSize\n\n";
     std::cout << std::left << std::setw(18) << "workload"
               << std::setw(14) << "implementation"
@@ -149,11 +156,17 @@ int main() {
     for (const Workload& workload : workloads) {
         const auto small = runWorkload<SmallType>(workload, kIterations / workload.setSize);
         const auto stdset = runWorkload<StdType>(workload, kIterations / workload.setSize);
+        const auto smallUnordered = runWorkload<SmallUnorderedType>(workload, kIterations / workload.setSize);
+        const auto stdunordered = runWorkload<StdUnorderedType>(workload, kIterations / workload.setSize);
 
         printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.eraseNsPerOp);
         printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.eraseNsPerOp);
+        printResultRow(workload.name, "SmallUnord", smallUnordered.insertNsPerOp, smallUnordered.containsNsPerOp, smallUnordered.eraseNsPerOp);
+        printResultRow(workload.name, "std::unord", stdunordered.insertNsPerOp, stdunordered.containsNsPerOp, stdunordered.eraseNsPerOp);
 
-        if (small.checksum != stdset.checksum) {
+        if (small.checksum != stdset.checksum ||
+            small.checksum != smallUnordered.checksum ||
+            small.checksum != stdunordered.checksum) {
             std::cerr << "checksum mismatch for workload " << workload.name << '\n';
             return 1;
         }

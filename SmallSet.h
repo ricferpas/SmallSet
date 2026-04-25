@@ -1,6 +1,8 @@
 #pragma once
 #include <array>
 #include <cstddef>
+#include <iterator>
+#include <memory>
 #include <set>
 #include <type_traits>
 #include <utility>
@@ -92,7 +94,76 @@ class SmallSet {
     }
 
 public:
+    using value_type = T;
     using size_type = std::size_t;
+    using large_iterator = typename std::set<T, Compare>::const_iterator;
+
+    class const_iterator {
+        const SmallSet* owner = nullptr;
+        size_type index = 0;
+        large_iterator largeIt = large_iterator();
+
+        const_iterator(const SmallSet* set, size_type smallIndex) noexcept
+            : owner(set), index(smallIndex) {
+        }
+
+        const_iterator(const SmallSet* set, large_iterator it) noexcept
+            : owner(set), largeIt(std::move(it)) {
+        }
+
+        [[nodiscard]] bool isSmall() const noexcept {
+            return owner->isSmall();
+        }
+
+        friend class SmallSet;
+
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using value_type = T;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const T*;
+        using reference = const T&;
+
+        const_iterator() = default;
+
+        reference operator*() const noexcept {
+            return isSmall() ? owner->storage.small[index] : *largeIt;
+        }
+
+        pointer operator->() const noexcept {
+            return std::addressof(operator*());
+        }
+
+        const_iterator& operator++() noexcept {
+            if (isSmall()) {
+                ++index;
+            } else {
+                ++largeIt;
+            }
+            return *this;
+        }
+
+        const_iterator operator++(int) noexcept {
+            const_iterator copy = *this;
+            ++(*this);
+            return copy;
+        }
+
+        [[nodiscard]] bool operator==(const const_iterator& other) const noexcept {
+            if (owner != other.owner) {
+                return false;
+            }
+            if (owner == nullptr) {
+                return true;
+            }
+            if (isSmall()) {
+                return index == other.index;
+            }
+            return largeIt == other.largeIt;
+        }
+    };
+
+    using iterator = const_iterator;
 
     SmallSet() {
         constructSmall();
@@ -140,11 +211,7 @@ public:
 
     [[nodiscard]] bool contains(const T& value) const {
         if (isSmall()) {
-            for (std::size_t i = 0; i < smallSize; ++i) {
-                if (storage.small[i] == value)
-                    return true;
-            }
-            return false;
+            return findSmall(value) != smallSize;
         } else {
           return storage.large->contains(value);
         }
@@ -160,15 +227,16 @@ public:
 
     bool erase(const T& value) {
         if (isSmall()) {
-            for (std::size_t i = 0; i < smallSize; ++i) {
-                if (storage.small[i] == value) {
-                    storage.small[i] = std::move(storage.small[smallSize - 1]);
-                    std::destroy_at(smallData() + (smallSize - 1));
-                    --smallSize;
-                    return true;
-                }
+            const std::size_t index = findSmall(value);
+            if (index == smallSize) {
+                return false;
             }
-            return false;
+            for (std::size_t i = index + 1; i < smallSize; ++i) {
+                storage.small[i - 1] = std::move(storage.small[i]);
+            }
+            std::destroy_at(smallData() + (smallSize - 1));
+            --smallSize;
+            return true;
         } else {
           return storage.large->erase(value) > 0;
         }
@@ -180,7 +248,70 @@ public:
         smallSize = 0;
     }
 
+    [[nodiscard]] iterator begin() noexcept {
+        return isSmall() ? iterator(this, 0) : iterator(this, storage.large->begin());
+    }
+
+    [[nodiscard]] const_iterator begin() const noexcept {
+        return cbegin();
+    }
+
+    [[nodiscard]] const_iterator cbegin() const noexcept {
+        return isSmall() ? const_iterator(this, 0) : const_iterator(this, storage.large->begin());
+    }
+
+    [[nodiscard]] iterator end() noexcept {
+        return isSmall() ? iterator(this, smallSize) : iterator(this, storage.large->end());
+    }
+
+    [[nodiscard]] const_iterator end() const noexcept {
+        return cend();
+    }
+
+    [[nodiscard]] const_iterator cend() const noexcept {
+        return isSmall() ? const_iterator(this, smallSize) : const_iterator(this, storage.large->end());
+    }
+
 private:
+    [[nodiscard]] static bool equivalent(const T& lhs, const T& rhs) {
+        if constexpr (std::is_integral_v<T> && std::is_same_v<Compare, std::less<T>>) {
+            return lhs == rhs;
+        } else {
+            Compare compare;
+            return !compare(lhs, rhs) && !compare(rhs, lhs);
+        }
+    }
+
+    [[nodiscard]] static bool lessThan(const T& lhs, const T& rhs) {
+        return Compare{}(lhs, rhs);
+    }
+
+    [[nodiscard]] std::size_t lowerBoundSmall(const T& value) const {
+        std::size_t first = 0;
+        std::size_t count = smallSize;
+
+        while (count > 0) {
+            const std::size_t step = count / 2;
+            const std::size_t current = first + step;
+            if (lessThan(storage.small[current], value)) {
+                first = current + 1;
+                count -= step + 1;
+            } else {
+                count = step;
+            }
+        }
+
+        return first;
+    }
+
+    [[nodiscard]] std::size_t findSmall(const T& value) const {
+        const std::size_t index = lowerBoundSmall(value);
+        if (index < smallSize && equivalent(storage.small[index], value)) {
+            return index;
+        }
+        return smallSize;
+    }
+
     template <typename U>
     std::pair<bool, bool> insertImpl(U&& value) {
         if (!isSmall()) {
@@ -188,13 +319,17 @@ private:
             return {true, inserted};
         }
 
-        for (std::size_t i = 0; i < smallSize; ++i) {
-            if (storage.small[i] == value)
-                return {false, false};
+        const std::size_t index = lowerBoundSmall(value);
+        if (index < smallSize && equivalent(storage.small[index], value)) {
+            return {false, false};
         }
 
         if (smallSize < N) {
-            storage.small[smallSize++] = std::forward<U>(value);
+            for (std::size_t i = smallSize; i > index; --i) {
+                storage.small[i] = std::move(storage.small[i - 1]);
+            }
+            storage.small[index] = std::forward<U>(value);
+            ++smallSize;
             return {true, true};
         }
 
