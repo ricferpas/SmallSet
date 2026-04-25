@@ -11,9 +11,6 @@ class SmallSet {
     union Storage {
         std::array<T, N> small;
         std::set<T, Compare>* large;
-
-        Storage() {}
-        ~Storage() {}
     } storage;
 
     // smallSize <= N  -> small mode

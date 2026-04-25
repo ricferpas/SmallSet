@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "git_describe.h"
 #include "SmallSet.h"
 
 namespace {
@@ -130,7 +131,12 @@ int main() {
         makeShuffledRangeWorkload("larger(64)", 64, 128, 32, rng)
     };
 
-    std::cout << "Benchmark: SmallSet<uint32_t, " << kInlineCapacity << "> vs std::set<uint32_t>\n";
+    using SmallType = SmallSet<Value, kInlineCapacity>;
+    using StdType = std::set<Value>;
+
+    std::cout << "Benchmark: SmallSet<uint16_t, " << kInlineCapacity << "> vs std::set<uint16_t>  ";
+    std::cout << git_describe << "\n";
+    std::cout << sizeof(SmallType) << " vs " << sizeof(StdType) << "\n";
     std::cout << "Iterations per workload: " << kIterations << " / setSize\n\n";
     std::cout << std::left << std::setw(18) << "workload"
               << std::setw(14) << "implementation"
@@ -141,8 +147,8 @@ int main() {
     std::cout << std::string(62, '-') << '\n';
 
     for (const Workload& workload : workloads) {
-        const auto small = runWorkload<SmallSet<Value, kInlineCapacity>>(workload, kIterations / workload.setSize);
-        const auto stdset = runWorkload<std::set<Value>>(workload, kIterations / workload.setSize);
+        const auto small = runWorkload<SmallType>(workload, kIterations / workload.setSize);
+        const auto stdset = runWorkload<StdType>(workload, kIterations / workload.setSize);
 
         printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.eraseNsPerOp);
         printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.eraseNsPerOp);
