@@ -29,6 +29,7 @@ struct Workload {
 struct Result {
     double insertNsPerOp;
     double containsNsPerOp;
+    double iterateNsPerOp;
     double eraseNsPerOp;
     std::size_t checksum;
 };
@@ -59,6 +60,14 @@ Result runWorkload(const Workload& workload, std::size_t iterations) {
     }
     const auto containsEnd = Clock::now();
 
+    const auto iterateStart = Clock::now();
+    for (std::size_t iter = 0; iter < iterations; ++iter) {
+        for (const Value value : querySet) {
+            checksum += value;
+        }
+    }
+    const auto iterateEnd = Clock::now();
+
     const auto eraseStart = Clock::now();
     for (std::size_t iter = 0; iter < iterations; ++iter) {
         Set set;
@@ -73,11 +82,13 @@ Result runWorkload(const Workload& workload, std::size_t iterations) {
 
     const double insertOps = static_cast<double>(iterations) * workload.inserts.size();
     const double containsOps = static_cast<double>(iterations) * workload.queries.size();
+    const double iterateOps = static_cast<double>(iterations) * workload.inserts.size();
     const double eraseOps = static_cast<double>(iterations) * workload.erases.size();
 
     return {
         std::chrono::duration<double, std::nano>(insertEnd - insertStart).count() / insertOps,
         std::chrono::duration<double, std::nano>(containsEnd - containsStart).count() / containsOps,
+        std::chrono::duration<double, std::nano>(iterateEnd - iterateStart).count() / iterateOps,
         std::chrono::duration<double, std::nano>(eraseEnd - eraseStart).count() / eraseOps,
         checksum
     };
@@ -109,11 +120,19 @@ Workload makeShuffledRangeWorkload(
     return workload;
 }
 
-void printResultRow(const std::string& name, const std::string& impl, double insertNs, double containsNs, double eraseNs) {
+void printResultRow(
+    const std::string& name,
+    const std::string& impl,
+    double insertNs,
+    double containsNs,
+    double iterateNs,
+    double eraseNs
+) {
     std::cout << std::left << std::setw(18) << name
               << std::setw(14) << impl
               << std::right << std::setw(14) << std::fixed << std::setprecision(1) << insertNs
               << std::setw(16) << containsNs
+              << std::setw(15) << iterateNs
               << std::setw(14) << eraseNs
               << '\n';
 }
@@ -149,9 +168,10 @@ int main() {
               << std::setw(14) << "implementation"
               << std::right << std::setw(14) << "insert ns/op"
               << std::setw(16) << "contains ns/op"
+              << std::setw(15) << "iterate ns/op"
               << std::setw(14) << "erase ns/op"
               << '\n';
-    std::cout << std::string(62, '-') << '\n';
+    std::cout << std::string(77, '-') << '\n';
 
     for (const Workload& workload : workloads) {
         const auto small = runWorkload<SmallType>(workload, kIterations / workload.setSize);
@@ -159,10 +179,10 @@ int main() {
         const auto smallUnordered = runWorkload<SmallUnorderedType>(workload, kIterations / workload.setSize);
         const auto stdunordered = runWorkload<StdUnorderedType>(workload, kIterations / workload.setSize);
 
-        printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.eraseNsPerOp);
-        printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.eraseNsPerOp);
-        printResultRow(workload.name, "SmallUnord", smallUnordered.insertNsPerOp, smallUnordered.containsNsPerOp, smallUnordered.eraseNsPerOp);
-        printResultRow(workload.name, "std::unord", stdunordered.insertNsPerOp, stdunordered.containsNsPerOp, stdunordered.eraseNsPerOp);
+        printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.iterateNsPerOp, small.eraseNsPerOp);
+        printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.iterateNsPerOp, stdset.eraseNsPerOp);
+        printResultRow(workload.name, "SmallUnord", smallUnordered.insertNsPerOp, smallUnordered.containsNsPerOp, smallUnordered.iterateNsPerOp, smallUnordered.eraseNsPerOp);
+        printResultRow(workload.name, "std::unord", stdunordered.insertNsPerOp, stdunordered.containsNsPerOp, stdunordered.iterateNsPerOp, stdunordered.eraseNsPerOp);
 
         if (small.checksum != stdset.checksum ||
             small.checksum != smallUnordered.checksum ||
