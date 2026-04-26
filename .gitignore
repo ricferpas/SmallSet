@@ -1,3 +1,5 @@
 *~
+.cache
 test1
 benchmark
+git_describe.h
