@@ -185,8 +185,9 @@ int main() {
     assert(us.begin() == us.end());
 
     for (uint16_t value : {4, 1, 3, 0, 2}) {
-        auto [ok, inserted] = us.insert(value);
-        assert(ok && inserted);
+        auto [it, inserted] = us.insert(value);
+        assert(inserted);
+        assert(*it == value);
     }
     assert(us.size() == 5);
     for (uint16_t i = 0; i < 5; ++i) {
@@ -194,17 +195,21 @@ int main() {
     }
 
     {
-        auto [ok, inserted] = us.insert(3);
-        assert(!ok);
+        auto [it, inserted] = us.insert(3);
         assert(!inserted);
+        assert(*it == 3);
     }
 
     const auto usSmallValues = collect(us);
     assert((usSmallValues == std::vector<uint16_t>{4, 1, 3, 0, 2}));
 
-    assert(us.erase(3));
+    assert(*us.find(3) == 3);
+    assert(us.count(3) == 1);
+    assert(us.erase(3) == 1);
     assert(!us.contains(3));
     assert(us.size() == 4);
+    assert(us.find(3) == us.end());
+    assert(us.count(3) == 0);
 
     us.insert(7);
     const auto usAfterErase = collect(us);
@@ -214,8 +219,9 @@ int main() {
     }
 
     {
-        auto [ok, inserted] = us.insert(42);
-        assert(ok && inserted);
+        auto [it, inserted] = us.insert(42);
+        assert(inserted);
+        assert(*it == 42);
     }
     assert(us.size() == 6);
     assert(us.contains(42));
@@ -274,11 +280,13 @@ int main() {
     using ModSet = SmallUnorderedSet<int, 4, ModHash, ModEq>;
     ModSet modSet;
     modSet.insert(11);
-    auto [modOk, modInserted] = modSet.insert(21);
-    assert(!modOk);
+    auto [modIt, modInserted] = modSet.insert(21);
     assert(!modInserted);
+    assert(*modIt == 11);
     assert(modSet.contains(31));
-    assert(modSet.erase(41));
+    assert(*modSet.find(31) == 11);
+    assert(modSet.count(31) == 1);
+    assert(modSet.erase(41) == 1);
     assert(modSet.empty());
 
     std::cout << "All SmallSet tests passed.\n";

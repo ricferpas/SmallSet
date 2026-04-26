@@ -113,8 +113,16 @@ class SmallUnorderedSet {
     }
 
 public:
+    using key_type = T;
     using value_type = T;
     using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using hasher = Hash;
+    using key_equal = KeyEqual;
+    using reference = const value_type&;
+    using const_reference = const value_type&;
+    using pointer = const value_type*;
+    using const_pointer = const value_type*;
     using large_iterator = typename std::unordered_set<T, Hash, KeyEqual>::const_iterator;
 
     class const_iterator {
@@ -236,26 +244,38 @@ public:
         }
     }
 
-    std::pair<bool, bool> insert(const T& value) {
+    [[nodiscard]] iterator find(const T& value) noexcept {
+        return findImpl(value);
+    }
+
+    [[nodiscard]] const_iterator find(const T& value) const noexcept {
+        return findImpl(value);
+    }
+
+    [[nodiscard]] size_type count(const T& value) const noexcept {
+        return contains(value) ? 1 : 0;
+    }
+
+    std::pair<iterator, bool> insert(const T& value) {
         return insertImpl(value);
     }
 
-    std::pair<bool, bool> insert(T&& value) {
+    std::pair<iterator, bool> insert(T&& value) {
         return insertImpl(std::move(value));
     }
 
-    bool erase(const T& value) {
+    size_type erase(const T& value) {
         if (isSmall()) {
             const std::size_t index = findSmall(value);
             if (index == smallSize) {
-                return false;
+                return 0;
             }
             storage.small[index] = std::move(storage.small[smallSize - 1]);
             std::destroy_at(smallData() + (smallSize - 1));
             --smallSize;
-            return true;
+            return 1;
         } else {
-            return storage.large->erase(value) > 0;
+            return storage.large->erase(value);
         }
     }
 
@@ -291,23 +311,34 @@ public:
 
 private:
     template <typename U>
-    std::pair<bool, bool> insertImpl(U&& value) {
+    [[nodiscard]] auto findImpl(U&& value) const noexcept {
+        if (isSmall()) {
+            const std::size_t index = findSmall(value);
+            return index == smallSize ? const_iterator(this, smallSize) : const_iterator(this, index);
+        }
+        return const_iterator(this, storage.large->find(value));
+    }
+
+    template <typename U>
+    std::pair<iterator, bool> insertImpl(U&& value) {
         if (!isSmall()) {
             auto [it, inserted] = storage.large->insert(std::forward<U>(value));
-            return {true, inserted};
+            return {iterator(this, it), inserted};
         }
 
-        if (findSmall(value) != smallSize) {
-            return {false, false};
+        const std::size_t index = findSmall(value);
+        if (index != smallSize) {
+            return {iterator(this, index), false};
         }
 
         if (smallSize < N) {
-            storage.small[smallSize++] = std::forward<U>(value);
-            return {true, true};
+            storage.small[smallSize] = std::forward<U>(value);
+            ++smallSize;
+            return {iterator(this, smallSize - 1), true};
         }
 
         ensureLarge();
         auto [it, inserted] = storage.large->insert(std::forward<U>(value));
-        return {true, inserted};
+        return {iterator(this, it), inserted};
     }
 };
