@@ -321,6 +321,9 @@ bool runBenchmarksForType(const char* valueName) {
 }  // namespace
 
 int main() {
+    if (!runBenchmarksForType<uint8_t>("uint8_t")) {
+        return 1;
+    }
     if (!runBenchmarksForType<uint16_t>("uint16_t")) {
         return 1;
     }
