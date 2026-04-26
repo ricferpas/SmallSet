@@ -199,27 +199,71 @@ SummaryResult runWorkloadSamples(
     };
 }
 
-std::string formatNs(const MetricSummary& metric, double bestValue) {
+bool overlapsBestCi(const MetricSummary& metric, const MetricSummary& bestMetric) {
+    const double low = metric.mean - metric.ci95;
+    const double high = metric.mean + metric.ci95;
+    const double bestLow = bestMetric.mean - bestMetric.ci95;
+    const double bestHigh = bestMetric.mean + bestMetric.ci95;
+    return low <= bestHigh && high >= bestLow;
+}
+
+constexpr int kSlowdownWidth = 7;
+
+std::string formatMetricCell(const MetricSummary& metric, const MetricSummary& bestMetric) {
     std::ostringstream out;
     out << std::fixed << std::setprecision(2) << metric.mean << "±" << metric.ci95;
-    if (std::fabs(metric.mean - bestValue) < 0.0005) {
+    if (std::fabs(metric.mean - bestMetric.mean) < 0.0005) {
         out << '*';
+    } else if (overlapsBestCi(metric, bestMetric)) {
+        out << '~';
     } else {
         out << ' ';
+    }
+
+    const double slowdown = ((metric.mean / bestMetric.mean) - 1.0) * 100.0;
+    if (slowdown > 0.05) {
+        std::ostringstream slowdownOut;
+        slowdownOut << '+' << std::fixed << std::setprecision(0) << slowdown << '%';
+        out << ' ' << std::setw(kSlowdownWidth) << slowdownOut.str();
+    } else {
+        out << ' ' << std::setw(kSlowdownWidth) << "";
     }
     return out.str();
 }
 
-std::string colorizeCell(const std::string& text, double value, double bestValue, double worstValue, int width) {
+std::string colorizeCell(
+    const std::string& text,
+    const MetricSummary& metric,
+    const MetricSummary& bestMetric,
+    int width
+) {
     const int padding = std::max(0, width - static_cast<int>(text.size()));
-    double ratio = 0.0;
-    if (worstValue > bestValue) {
-        ratio = (value - bestValue) / (worstValue - bestValue);
-    }
-    ratio = std::clamp(ratio, 0.0, 1.0);
+    const double slowdown = ((metric.mean / bestMetric.mean) - 1.0) * 100.0;
 
-    const int red = static_cast<int>(std::lround(255.0 * ratio));
-    const int green = static_cast<int>(std::lround(255.0 * (1.0 - ratio)));
+    int red = 0;
+    int green = 0;
+    if (std::fabs(metric.mean - bestMetric.mean) < 0.0005) {
+        red = 0;
+        green = 215;
+    } else if (overlapsBestCi(metric, bestMetric)) {
+        red = 90;
+        green = 200;
+    } else if (slowdown <= 5.0) {
+        red = 140;
+        green = 200;
+    } else if (slowdown <= 15.0) {
+        red = 190;
+        green = 190;
+    } else if (slowdown <= 35.0) {
+        red = 220;
+        green = 150;
+    } else if (slowdown <= 75.0) {
+        red = 235;
+        green = 110;
+    } else {
+        red = 220;
+        green = 70;
+    }
 
     std::ostringstream out;
     out << std::string(padding, ' ')
@@ -230,48 +274,51 @@ std::string colorizeCell(const std::string& text, double value, double bestValue
 }
 
 void printDivider() {
-    std::cout << std::string(116, '-') << '\n';
+    std::cout << std::string(132, '-') << '\n';
 }
 
 void printResultTable(const Workload<uint16_t>&) = delete;
 
 template <typename Value>
 void printResultTable(const Workload<Value>& workload, const std::vector<NamedResult>& results) {
-    std::array<double, 4> best = {
-        results.front().result.insert.mean,
-        results.front().result.contains.mean,
-        results.front().result.iterate.mean,
-        results.front().result.erase.mean
+    std::array<MetricSummary, 4> best = {
+        results.front().result.insert,
+        results.front().result.contains,
+        results.front().result.iterate,
+        results.front().result.erase
     };
-    std::array<double, 4> worst = best;
 
     for (const NamedResult& named : results) {
-        best[0] = std::min(best[0], named.result.insert.mean);
-        best[1] = std::min(best[1], named.result.contains.mean);
-        best[2] = std::min(best[2], named.result.iterate.mean);
-        best[3] = std::min(best[3], named.result.erase.mean);
-        worst[0] = std::max(worst[0], named.result.insert.mean);
-        worst[1] = std::max(worst[1], named.result.contains.mean);
-        worst[2] = std::max(worst[2], named.result.iterate.mean);
-        worst[3] = std::max(worst[3], named.result.erase.mean);
+        if (named.result.insert.mean < best[0].mean) {
+            best[0] = named.result.insert;
+        }
+        if (named.result.contains.mean < best[1].mean) {
+            best[1] = named.result.contains;
+        }
+        if (named.result.iterate.mean < best[2].mean) {
+            best[2] = named.result.iterate;
+        }
+        if (named.result.erase.mean < best[3].mean) {
+            best[3] = named.result.erase;
+        }
     }
 
     std::cout << std::left << std::setw(14) << workload.name
               << std::setw(14) << results.front().impl
-              << colorizeCell(formatNs(results.front().result.insert, best[0]), results.front().result.insert.mean, best[0], worst[0], 22)
-              << colorizeCell(formatNs(results.front().result.contains, best[1]), results.front().result.contains.mean, best[1], worst[1], 22)
-              << colorizeCell(formatNs(results.front().result.iterate, best[2]), results.front().result.iterate.mean, best[2], worst[2], 22)
-              << colorizeCell(formatNs(results.front().result.erase, best[3]), results.front().result.erase.mean, best[3], worst[3], 22)
+              << colorizeCell(formatMetricCell(results.front().result.insert, best[0]), results.front().result.insert, best[0], 26)
+              << colorizeCell(formatMetricCell(results.front().result.contains, best[1]), results.front().result.contains, best[1], 26)
+              << colorizeCell(formatMetricCell(results.front().result.iterate, best[2]), results.front().result.iterate, best[2], 26)
+              << colorizeCell(formatMetricCell(results.front().result.erase, best[3]), results.front().result.erase, best[3], 26)
               << '\n';
 
     for (std::size_t i = 1; i < results.size(); ++i) {
         const NamedResult& named = results[i];
         std::cout << std::left << std::setw(14) << ""
                   << std::setw(14) << named.impl
-                  << colorizeCell(formatNs(named.result.insert, best[0]), named.result.insert.mean, best[0], worst[0], 22)
-                  << colorizeCell(formatNs(named.result.contains, best[1]), named.result.contains.mean, best[1], worst[1], 22)
-                  << colorizeCell(formatNs(named.result.iterate, best[2]), named.result.iterate.mean, best[2], worst[2], 22)
-                  << colorizeCell(formatNs(named.result.erase, best[3]), named.result.erase.mean, best[3], worst[3], 22)
+                  << colorizeCell(formatMetricCell(named.result.insert, best[0]), named.result.insert, best[0], 26)
+                  << colorizeCell(formatMetricCell(named.result.contains, best[1]), named.result.contains, best[1], 26)
+                  << colorizeCell(formatMetricCell(named.result.iterate, best[2]), named.result.iterate, best[2], 26)
+                  << colorizeCell(formatMetricCell(named.result.erase, best[3]), named.result.erase, best[3], 26)
                   << '\n';
     }
     printDivider();
@@ -306,13 +353,13 @@ bool runBenchmarksForType(const char* valueName) {
               << " sizeof(std::unordered_set)=" << sizeof(StdUnorderedType) << "\n";
     std::cout << "Iterations per workload: " << kIterations << " / setSize"
               << "   samples: " << kSamples
-              << "   (* = best mean, 95% CI shown as ±, green=faster red=slower)\n\n";
+              << "   (* = best mean, ~ = CI overlaps best, colors by % slower)\n\n";
     std::cout << std::left << std::setw(14) << "workload"
               << std::setw(14) << "implementation"
-              << std::right << std::setw(22) << "insert ns/op"
-              << std::setw(22) << "contains ns/op"
-              << std::setw(22) << "iterate ns/op"
-              << std::setw(22) << "erase ns/op"
+              << std::right << std::setw(26) << "insert ns/op"
+              << std::setw(26) << "contains ns/op"
+              << std::setw(26) << "iterate ns/op"
+              << std::setw(26) << "erase ns/op"
               << '\n';
     printDivider();
 
