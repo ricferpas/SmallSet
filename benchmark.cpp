@@ -1,9 +1,12 @@
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <array>
 #include <iomanip>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <set>
 #include <string>
 #include <unordered_set>
@@ -31,6 +34,19 @@ struct Result {
     double containsNsPerOp;
     double iterateNsPerOp;
     double eraseNsPerOp;
+    std::size_t checksum;
+};
+
+struct MetricSummary {
+    double mean;
+    double ci95;
+};
+
+struct SummaryResult {
+    MetricSummary insert;
+    MetricSummary contains;
+    MetricSummary iterate;
+    MetricSummary erase;
     std::size_t checksum;
 };
 
@@ -94,6 +110,11 @@ Result runWorkload(const Workload<Value>& workload, std::size_t iterations) {
     };
 }
 
+struct NamedResult {
+    std::string impl;
+    SummaryResult result;
+};
+
 template <typename Value>
 Workload<Value> makeShuffledRangeWorkload(
     std::string name,
@@ -121,26 +142,121 @@ Workload<Value> makeShuffledRangeWorkload(
     return workload;
 }
 
-void printResultRow(
-    const std::string& name,
-    const std::string& impl,
-    double insertNs,
-    double containsNs,
-    double iterateNs,
-    double eraseNs
+MetricSummary summarizeMetric(const std::vector<double>& samples) {
+    const double sampleCount = static_cast<double>(samples.size());
+    double sum = 0.0;
+    for (double value : samples) {
+        sum += value;
+    }
+    const double mean = sum / sampleCount;
+    if (samples.size() < 2) {
+        return {mean, 0.0};
+    }
+
+    double squaredDiffs = 0.0;
+    for (double value : samples) {
+        const double diff = value - mean;
+        squaredDiffs += diff * diff;
+    }
+
+    const double variance = squaredDiffs / static_cast<double>(samples.size() - 1);
+    const double standardError = std::sqrt(variance / sampleCount);
+    constexpr double kTScore95ForFiveSamples = 2.776;
+    return {mean, kTScore95ForFiveSamples * standardError};
+}
+
+template <typename Value, typename Set>
+SummaryResult runWorkloadSamples(
+    const Workload<Value>& workload,
+    std::size_t iterations,
+    std::size_t sampleCount
 ) {
-    std::cout << std::left << std::setw(18) << name
-              << std::setw(14) << impl
-              << std::right << std::setw(14) << std::fixed << std::setprecision(1) << insertNs
-              << std::setw(16) << containsNs
-              << std::setw(15) << iterateNs
-              << std::setw(14) << eraseNs
+    std::vector<double> insertSamples;
+    std::vector<double> containsSamples;
+    std::vector<double> iterateSamples;
+    std::vector<double> eraseSamples;
+    insertSamples.reserve(sampleCount);
+    containsSamples.reserve(sampleCount);
+    iterateSamples.reserve(sampleCount);
+    eraseSamples.reserve(sampleCount);
+
+    std::size_t checksum = 0;
+    for (std::size_t sample = 0; sample < sampleCount; ++sample) {
+        const Result result = runWorkload<Value, Set>(workload, iterations);
+        insertSamples.push_back(result.insertNsPerOp);
+        containsSamples.push_back(result.containsNsPerOp);
+        iterateSamples.push_back(result.iterateNsPerOp);
+        eraseSamples.push_back(result.eraseNsPerOp);
+        checksum += result.checksum;
+    }
+
+    return {
+        summarizeMetric(insertSamples),
+        summarizeMetric(containsSamples),
+        summarizeMetric(iterateSamples),
+        summarizeMetric(eraseSamples),
+        checksum
+    };
+}
+
+std::string formatNs(const MetricSummary& metric, double bestValue) {
+    std::ostringstream out;
+    out << std::fixed << std::setprecision(2) << metric.mean << "±" << metric.ci95;
+    if (std::fabs(metric.mean - bestValue) < 0.0005) {
+        out << '*';
+    } else {
+        out << ' ';
+    }
+    return out.str();
+}
+
+void printDivider() {
+    std::cout << std::string(116, '-') << '\n';
+}
+
+void printResultTable(const Workload<uint16_t>&) = delete;
+
+template <typename Value>
+void printResultTable(const Workload<Value>& workload, const std::vector<NamedResult>& results) {
+    std::array<double, 4> best = {
+        results.front().result.insert.mean,
+        results.front().result.contains.mean,
+        results.front().result.iterate.mean,
+        results.front().result.erase.mean
+    };
+
+    for (const NamedResult& named : results) {
+        best[0] = std::min(best[0], named.result.insert.mean);
+        best[1] = std::min(best[1], named.result.contains.mean);
+        best[2] = std::min(best[2], named.result.iterate.mean);
+        best[3] = std::min(best[3], named.result.erase.mean);
+    }
+
+    std::cout << std::left << std::setw(14) << workload.name
+              << std::setw(14) << results.front().impl
+              << std::right << std::setw(22) << formatNs(results.front().result.insert, best[0])
+              << std::setw(22) << formatNs(results.front().result.contains, best[1])
+              << std::setw(22) << formatNs(results.front().result.iterate, best[2])
+              << std::setw(22) << formatNs(results.front().result.erase, best[3])
               << '\n';
+
+    for (std::size_t i = 1; i < results.size(); ++i) {
+        const NamedResult& named = results[i];
+        std::cout << std::left << std::setw(14) << ""
+                  << std::setw(14) << named.impl
+                  << std::right << std::setw(22) << formatNs(named.result.insert, best[0])
+                  << std::setw(22) << formatNs(named.result.contains, best[1])
+                  << std::setw(22) << formatNs(named.result.iterate, best[2])
+                  << std::setw(22) << formatNs(named.result.erase, best[3])
+                  << '\n';
+    }
+    printDivider();
 }
 
 template <typename Value>
 bool runBenchmarksForType(const char* valueName) {
     constexpr std::size_t kIterations = 50000000;
+    constexpr std::size_t kSamples = 5;
     constexpr std::size_t kInlineCapacity = (32 - sizeof(size_t)) / sizeof(Value);
 
     std::mt19937 rng(123456789u);
@@ -164,26 +280,31 @@ bool runBenchmarksForType(const char* valueName) {
               << " sizeof(std::set)=" << sizeof(StdType)
               << " sizeof(SmallUnorderedSet)=" << sizeof(SmallUnorderedType)
               << " sizeof(std::unordered_set)=" << sizeof(StdUnorderedType) << "\n";
-    std::cout << "Iterations per workload: " << kIterations << " / setSize\n\n";
-    std::cout << std::left << std::setw(18) << "workload"
+    std::cout << "Iterations per workload: " << kIterations << " / setSize"
+              << "   samples: " << kSamples
+              << "   (* = best mean, 95% CI shown as ±)\n\n";
+    std::cout << std::left << std::setw(14) << "workload"
               << std::setw(14) << "implementation"
-              << std::right << std::setw(14) << "insert ns/op"
-              << std::setw(16) << "contains ns/op"
-              << std::setw(15) << "iterate ns/op"
-              << std::setw(14) << "erase ns/op"
+              << std::right << std::setw(22) << "insert ns/op"
+              << std::setw(22) << "contains ns/op"
+              << std::setw(22) << "iterate ns/op"
+              << std::setw(22) << "erase ns/op"
               << '\n';
-    std::cout << std::string(77, '-') << '\n';
+    printDivider();
 
     for (const Workload<Value>& workload : workloads) {
-        const auto small = runWorkload<Value, SmallType>(workload, kIterations / workload.setSize);
-        const auto stdset = runWorkload<Value, StdType>(workload, kIterations / workload.setSize);
-        const auto smallUnordered = runWorkload<Value, SmallUnorderedType>(workload, kIterations / workload.setSize);
-        const auto stdunordered = runWorkload<Value, StdUnorderedType>(workload, kIterations / workload.setSize);
+        const auto small = runWorkloadSamples<Value, SmallType>(workload, kIterations / workload.setSize, kSamples);
+        const auto stdset = runWorkloadSamples<Value, StdType>(workload, kIterations / workload.setSize, kSamples);
+        const auto smallUnordered = runWorkloadSamples<Value, SmallUnorderedType>(workload, kIterations / workload.setSize, kSamples);
+        const auto stdunordered = runWorkloadSamples<Value, StdUnorderedType>(workload, kIterations / workload.setSize, kSamples);
 
-        printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.iterateNsPerOp, small.eraseNsPerOp);
-        printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.iterateNsPerOp, stdset.eraseNsPerOp);
-        printResultRow(workload.name, "SmallUnord", smallUnordered.insertNsPerOp, smallUnordered.containsNsPerOp, smallUnordered.iterateNsPerOp, smallUnordered.eraseNsPerOp);
-        printResultRow(workload.name, "std::unord", stdunordered.insertNsPerOp, stdunordered.containsNsPerOp, stdunordered.iterateNsPerOp, stdunordered.eraseNsPerOp);
+        const std::vector<NamedResult> results = {
+            {"SmallSet", small},
+            {"std::set", stdset},
+            {"SmallUnord", smallUnordered},
+            {"std::unord", stdunordered}
+        };
+        printResultTable(workload, results);
 
         if (small.checksum != stdset.checksum ||
             small.checksum != smallUnordered.checksum ||
