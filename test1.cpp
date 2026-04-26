@@ -20,8 +20,9 @@ int main() {
 
     // --- Basic insert / contains ---
     for (uint16_t i = 0; i < 5; ++i) {
-        auto [ok, inserted] = s.insert(i);
-        assert(ok && inserted);
+        auto [it, inserted] = s.insert(i);
+        assert(inserted);
+        assert(*it == i);
     }
 
     assert(s.size() == 5);
@@ -33,14 +34,16 @@ int main() {
 
     // Duplicate insert
     {
-        auto [ok, inserted] = s.insert(3);
+        auto [it, inserted] = s.insert(3);
         assert(!inserted);
+        assert(*it == 3);
     }
 
     // --- Transition to large mode ---
     {
-        auto [ok, inserted] = s.insert(42);
+        auto [it, inserted] = s.insert(42);
         assert(inserted);
+        assert(*it == 42);
     }
 
     assert(s.size() == 6);
@@ -48,13 +51,18 @@ int main() {
     assert((collect(s) == std::vector<uint16_t>{0, 1, 2, 3, 4, 42}));
 
     // --- Erase ---
-    assert(s.erase(42));
+    assert(s.erase(42) == 1);
     assert(!s.contains(42));
     assert(s.size() == 5);
     assert((collect(s) == std::vector<uint16_t>{0, 1, 2, 3, 4}));
 
     // Erase non-existent
-    assert(!s.erase(999));
+    assert(s.erase(999) == 0);
+
+    assert(*s.find(3) == 3);
+    assert(s.find(42) == s.end());
+    assert(s.count(3) == 1);
+    assert(s.count(42) == 0);
 
     // --- More inserts (large mode stability) ---
     for (uint16_t i = 100; i < 110; ++i) {
@@ -121,7 +129,7 @@ int main() {
 
     assert((collect(s4) == std::vector<uint16_t>{1, 2, 3}));
 
-    assert(s4.erase(2));
+    assert(s4.erase(2) == 1);
     assert(!s4.contains(2));
     assert(s4.size() == 2);
     assert((collect(s4) == std::vector<uint16_t>{1, 3}));
@@ -157,11 +165,13 @@ int main() {
     using AbsSet = SmallSet<int, 4, AbsLess>;
     AbsSet absSet;
     absSet.insert(3);
-    auto [absOk, absInserted] = absSet.insert(-3);
-    assert(!absOk);
+    auto [absIt, absInserted] = absSet.insert(-3);
     assert(!absInserted);
+    assert(*absIt == 3);
     assert(absSet.contains(-3));
-    assert(absSet.erase(-3));
+    assert(*absSet.find(-3) == 3);
+    assert(absSet.count(-3) == 1);
+    assert(absSet.erase(-3) == 1);
     assert(absSet.empty());
 
     absSet.insert(-4);
