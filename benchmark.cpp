@@ -16,8 +16,8 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using Value = uint16_t;
 
+template <typename Value>
 struct Workload {
     std::string name;
     std::size_t setSize;
@@ -34,8 +34,8 @@ struct Result {
     std::size_t checksum;
 };
 
-template <typename Set>
-Result runWorkload(const Workload& workload, std::size_t iterations) {
+template <typename Value, typename Set>
+Result runWorkload(const Workload<Value>& workload, std::size_t iterations) {
     std::size_t checksum = 0;
 
     const auto insertStart = Clock::now();
@@ -94,14 +94,15 @@ Result runWorkload(const Workload& workload, std::size_t iterations) {
     };
 }
 
-Workload makeShuffledRangeWorkload(
+template <typename Value>
+Workload<Value> makeShuffledRangeWorkload(
     std::string name,
     std::size_t setSize,
     std::size_t queryCount,
     std::size_t eraseCount,
     std::mt19937& rng
 ) {
-    Workload workload;
+    Workload<Value> workload;
     workload.name = std::move(name);
     workload.setSize = setSize;
     workload.inserts.resize(setSize);
@@ -137,19 +138,19 @@ void printResultRow(
               << '\n';
 }
 
-}  // namespace
-
-int main() {
+template <typename Value>
+bool runBenchmarksForType(const char* valueName) {
     constexpr std::size_t kIterations = 50000000;
-    constexpr std::size_t kInlineCapacity = 12;
+    constexpr std::size_t kInlineCapacity = (32 - sizeof(size_t)) / sizeof(Value);
 
     std::mt19937 rng(123456789u);
-    const std::vector<Workload> workloads = {
-        makeShuffledRangeWorkload("tiny(4)", 4, 8, 2, rng),
-        makeShuffledRangeWorkload("inline(8)", 8, 16, 4, rng),
-        makeShuffledRangeWorkload("spill(16)", 16, 32, 8, rng),
-        makeShuffledRangeWorkload("spill(32)", 32, 64, 16, rng),
-        //makeShuffledRangeWorkload("larger(64)", 64, 128, 32, rng)
+    const std::vector<Workload<Value>> workloads = {
+        makeShuffledRangeWorkload<Value>("tiny(3)", 3, 8, 2, rng),
+        makeShuffledRangeWorkload<Value>("tiny(4)", 4, 8, 2, rng),
+        makeShuffledRangeWorkload<Value>("inline(8)", 8, 16, 4, rng),
+        makeShuffledRangeWorkload<Value>("spill(16)", 16, 32, 8, rng),
+        makeShuffledRangeWorkload<Value>("spill(32)", 32, 64, 16, rng),
+        //makeShuffledRangeWorkload<Value>("larger(64)", 64, 128, 32, rng)
     };
 
     using SmallType = SmallSet<Value, kInlineCapacity>;
@@ -157,7 +158,7 @@ int main() {
     using StdType = std::set<Value>;
     using StdUnorderedType = std::unordered_set<Value>;
 
-    std::cout << "Benchmark: small-buffer set variants<uint16_t, " << kInlineCapacity << ">  ";
+    std::cout << "Benchmark: small-buffer set variants<" << valueName << ", " << kInlineCapacity << ">  ";
     std::cout << git_describe << "\n";
     std::cout << "sizeof(SmallSet)=" << sizeof(SmallType)
               << " sizeof(std::set)=" << sizeof(StdType)
@@ -173,11 +174,11 @@ int main() {
               << '\n';
     std::cout << std::string(77, '-') << '\n';
 
-    for (const Workload& workload : workloads) {
-        const auto small = runWorkload<SmallType>(workload, kIterations / workload.setSize);
-        const auto stdset = runWorkload<StdType>(workload, kIterations / workload.setSize);
-        const auto smallUnordered = runWorkload<SmallUnorderedType>(workload, kIterations / workload.setSize);
-        const auto stdunordered = runWorkload<StdUnorderedType>(workload, kIterations / workload.setSize);
+    for (const Workload<Value>& workload : workloads) {
+        const auto small = runWorkload<Value, SmallType>(workload, kIterations / workload.setSize);
+        const auto stdset = runWorkload<Value, StdType>(workload, kIterations / workload.setSize);
+        const auto smallUnordered = runWorkload<Value, SmallUnorderedType>(workload, kIterations / workload.setSize);
+        const auto stdunordered = runWorkload<Value, StdUnorderedType>(workload, kIterations / workload.setSize);
 
         printResultRow(workload.name, "SmallSet", small.insertNsPerOp, small.containsNsPerOp, small.iterateNsPerOp, small.eraseNsPerOp);
         printResultRow(workload.name, "std::set", stdset.insertNsPerOp, stdset.containsNsPerOp, stdset.iterateNsPerOp, stdset.eraseNsPerOp);
@@ -188,9 +189,25 @@ int main() {
             small.checksum != smallUnordered.checksum ||
             small.checksum != stdunordered.checksum) {
             std::cerr << "checksum mismatch for workload " << workload.name << '\n';
-            return 1;
+            return false;
         }
     }
 
+    std::cout << '\n';
+    return true;
+}
+
+}  // namespace
+
+int main() {
+    if (!runBenchmarksForType<uint16_t>("uint16_t")) {
+        return 1;
+    }
+    if (!runBenchmarksForType<uint32_t>("uint32_t")) {
+        return 1;
+    }
+    if (!runBenchmarksForType<uint64_t>("uint64_t")) {
+        return 1;
+    }
     return 0;
 }
