@@ -210,6 +210,25 @@ std::string formatNs(const MetricSummary& metric, double bestValue) {
     return out.str();
 }
 
+std::string colorizeCell(const std::string& text, double value, double bestValue, double worstValue, int width) {
+    const int padding = std::max(0, width - static_cast<int>(text.size()));
+    double ratio = 0.0;
+    if (worstValue > bestValue) {
+        ratio = (value - bestValue) / (worstValue - bestValue);
+    }
+    ratio = std::clamp(ratio, 0.0, 1.0);
+
+    const int red = static_cast<int>(std::lround(255.0 * ratio));
+    const int green = static_cast<int>(std::lround(255.0 * (1.0 - ratio)));
+
+    std::ostringstream out;
+    out << std::string(padding, ' ')
+        << "\033[38;2;" << red << ';' << green << ";0m"
+        << text
+        << "\033[0m";
+    return out.str();
+}
+
 void printDivider() {
     std::cout << std::string(116, '-') << '\n';
 }
@@ -224,30 +243,35 @@ void printResultTable(const Workload<Value>& workload, const std::vector<NamedRe
         results.front().result.iterate.mean,
         results.front().result.erase.mean
     };
+    std::array<double, 4> worst = best;
 
     for (const NamedResult& named : results) {
         best[0] = std::min(best[0], named.result.insert.mean);
         best[1] = std::min(best[1], named.result.contains.mean);
         best[2] = std::min(best[2], named.result.iterate.mean);
         best[3] = std::min(best[3], named.result.erase.mean);
+        worst[0] = std::max(worst[0], named.result.insert.mean);
+        worst[1] = std::max(worst[1], named.result.contains.mean);
+        worst[2] = std::max(worst[2], named.result.iterate.mean);
+        worst[3] = std::max(worst[3], named.result.erase.mean);
     }
 
     std::cout << std::left << std::setw(14) << workload.name
               << std::setw(14) << results.front().impl
-              << std::right << std::setw(22) << formatNs(results.front().result.insert, best[0])
-              << std::setw(22) << formatNs(results.front().result.contains, best[1])
-              << std::setw(22) << formatNs(results.front().result.iterate, best[2])
-              << std::setw(22) << formatNs(results.front().result.erase, best[3])
+              << colorizeCell(formatNs(results.front().result.insert, best[0]), results.front().result.insert.mean, best[0], worst[0], 22)
+              << colorizeCell(formatNs(results.front().result.contains, best[1]), results.front().result.contains.mean, best[1], worst[1], 22)
+              << colorizeCell(formatNs(results.front().result.iterate, best[2]), results.front().result.iterate.mean, best[2], worst[2], 22)
+              << colorizeCell(formatNs(results.front().result.erase, best[3]), results.front().result.erase.mean, best[3], worst[3], 22)
               << '\n';
 
     for (std::size_t i = 1; i < results.size(); ++i) {
         const NamedResult& named = results[i];
         std::cout << std::left << std::setw(14) << ""
                   << std::setw(14) << named.impl
-                  << std::right << std::setw(22) << formatNs(named.result.insert, best[0])
-                  << std::setw(22) << formatNs(named.result.contains, best[1])
-                  << std::setw(22) << formatNs(named.result.iterate, best[2])
-                  << std::setw(22) << formatNs(named.result.erase, best[3])
+                  << colorizeCell(formatNs(named.result.insert, best[0]), named.result.insert.mean, best[0], worst[0], 22)
+                  << colorizeCell(formatNs(named.result.contains, best[1]), named.result.contains.mean, best[1], worst[1], 22)
+                  << colorizeCell(formatNs(named.result.iterate, best[2]), named.result.iterate.mean, best[2], worst[2], 22)
+                  << colorizeCell(formatNs(named.result.erase, best[3]), named.result.erase.mean, best[3], worst[3], 22)
                   << '\n';
     }
     printDivider();
@@ -282,7 +306,7 @@ bool runBenchmarksForType(const char* valueName) {
               << " sizeof(std::unordered_set)=" << sizeof(StdUnorderedType) << "\n";
     std::cout << "Iterations per workload: " << kIterations << " / setSize"
               << "   samples: " << kSamples
-              << "   (* = best mean, 95% CI shown as ±)\n\n";
+              << "   (* = best mean, 95% CI shown as ±, green=faster red=slower)\n\n";
     std::cout << std::left << std::setw(14) << "workload"
               << std::setw(14) << "implementation"
               << std::right << std::setw(22) << "insert ns/op"
