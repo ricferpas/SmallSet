@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <type_traits>
@@ -260,8 +261,23 @@ public:
     return insertImpl(value);
   }
 
-  std::pair<iterator, bool> insert(T&& value) {
-    return insertImpl(std::move(value));
+  iterator insert(const_iterator, const T& value) {
+    return insert(value).first;
+  }
+
+  iterator insert(const_iterator, T&& value) {
+    return insert(std::move(value)).first;
+  }
+
+  template <typename InputIt>
+  void insert(InputIt first, InputIt last) {
+    for (; first != last; ++first) {
+      insert(*first);
+    }
+  }
+
+  void insert(std::initializer_list<T> values) {
+    insert(values.begin(), values.end());
   }
 
   size_type erase(const T& value) {

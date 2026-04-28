@@ -1,6 +1,7 @@
 #pragma once
 #include <array>
 #include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <memory>
 #include <set>
@@ -245,18 +246,38 @@ public:
     return insertImpl(std::move(value));
   }
 
+  iterator insert(const_iterator, const T& value) {
+    return insert(value).first;
+  }
+
+  iterator insert(const_iterator, T&& value) {
+    return insert(std::move(value)).first;
+  }
+
+  template <typename InputIt>
+  void insert(InputIt first, InputIt last) {
+    for (; first != last; ++first) {
+      insert(*first);
+    }
+  }
+
+  void insert(std::initializer_list<T> values) {
+    insert(values.begin(), values.end());
+  }
+
   size_type erase(const T& value) {
     if (isSmall()) {
       const std::size_t index = findSmall(value);
       if (index == smallSize) {
         return 0;
+      } else {
+        for (std::size_t i = index + 1; i < smallSize; ++i) {
+          storage.small[i - 1] = std::move(storage.small[i]);
+        }
+        std::destroy_at(smallData() + (smallSize - 1));
+        --smallSize;
+        return 1;
       }
-      for (std::size_t i = index + 1; i < smallSize; ++i) {
-        storage.small[i - 1] = std::move(storage.small[i]);
-      }
-      std::destroy_at(smallData() + (smallSize - 1));
-      --smallSize;
-      return 1;
     } else {
       return storage.large->erase(value);
     }
