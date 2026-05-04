@@ -38,7 +38,7 @@ class SmallUnorderedSet {
 
   void destroySmallElements() noexcept {
     if (isSmall()) {
-      for (std::size_t i = 0; i < smallSize; ++i) {
+      for (std::size_t i = 0; i < smallSize; i++) {
         std::destroy_at(smallData() + i);
       }
     }
@@ -61,7 +61,7 @@ class SmallUnorderedSet {
   }
 
   [[nodiscard]] std::size_t findSmall(const T& value) const {
-    for (std::size_t i = 0; i < smallSize; ++i) {
+    for (std::size_t i = 0; i < smallSize; i++) {
       if (equivalent(storage.small[i], value)) {
         return i;
       }
@@ -73,7 +73,7 @@ class SmallUnorderedSet {
     if (isSmall()) {
       auto* newSet = new std::unordered_set<T, Hash, KeyEqual>();
       newSet->reserve(smallSize + 1);
-      for (std::size_t i = 0; i < smallSize; ++i) {
+      for (std::size_t i = 0; i < smallSize; i++) {
         newSet->insert(std::move(storage.small[i]));
       }
       destroySmallElements();
@@ -87,7 +87,7 @@ class SmallUnorderedSet {
     if (other.isSmall()) {
       constructSmall();
       smallSize = other.smallSize;
-      for (std::size_t i = 0; i < smallSize; ++i) {
+      for (std::size_t i = 0; i < smallSize; i++) {
         std::construct_at(smallData() + i, other.storage.small[i]);
       }
     } else {
@@ -100,7 +100,7 @@ class SmallUnorderedSet {
     if (other.isSmall()) {
       constructSmall();
       smallSize = other.smallSize;
-      for (std::size_t i = 0; i < smallSize; ++i) {
+      for (std::size_t i = 0; i < smallSize; i++) {
         std::construct_at(smallData() + i, std::move(other.storage.small[i]));
       }
       other.destroySmallElements();
@@ -164,16 +164,16 @@ public:
 
     const_iterator& operator++() noexcept {
       if (isSmall()) {
-        ++index;
+        index++;
       } else {
-        ++largeIt;
+        largeIt++;
       }
       return *this;
     }
 
     const_iterator operator++(int) noexcept {
       const_iterator copy = *this;
-      ++(*this);
+      (*this)++;
       return copy;
     }
 
@@ -271,7 +271,7 @@ public:
 
   template <typename InputIt>
   void insert(InputIt first, InputIt last) {
-    for (; first != last; ++first) {
+    for (; first != last; first++) {
       insert(*first);
     }
   }
@@ -288,7 +288,7 @@ public:
       }
       storage.small[index] = std::move(storage.small[smallSize - 1]);
       std::destroy_at(smallData() + (smallSize - 1));
-      --smallSize;
+      smallSize--;
       return 1;
     } else {
       return storage.large->erase(value);
@@ -349,7 +349,7 @@ private:
 
     if (smallSize < N) {
       storage.small[smallSize] = std::forward<U>(value);
-      ++smallSize;
+      smallSize++;
       return {iterator(this, smallSize - 1), true};
     }
 
