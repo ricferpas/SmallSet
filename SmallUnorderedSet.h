@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
@@ -11,9 +10,19 @@
 
 template <typename T, std::size_t N, typename Hash = std::hash<T>, typename KeyEqual = std::equal_to<T>>
 class SmallUnorderedSet {
+  struct SmallStorage {
+    alignas(T) unsigned char bytes[sizeof(T) * N]; // Array of bytes because it is storing capacity for N elements, not N live T objects. Avoids need for default-constructible T.
+  };
+
   union Storage {
-    std::array<T, N> small;
+    SmallStorage small;
     std::unordered_set<T, Hash, KeyEqual>* large;
+
+    Storage() {
+    }
+
+    ~Storage() {
+    }
   } storage;
 
   // smallSize <= N  -> small mode
@@ -25,15 +34,11 @@ class SmallUnorderedSet {
   }
 
   T* smallData() noexcept {
-    return storage.small.data();
+    return reinterpret_cast<T*>(storage.small.bytes);
   }
 
   const T* smallData() const noexcept {
-    return storage.small.data();
-  }
-
-  void constructSmall() {
-    std::construct_at(&storage.small);
+    return reinterpret_cast<const T*>(storage.small.bytes);
   }
 
   void destroySmallElements() noexcept {
@@ -62,7 +67,7 @@ class SmallUnorderedSet {
 
   [[nodiscard]] std::size_t findSmall(const T& value) const {
     for (std::size_t i = 0; i < smallSize; i++) {
-      if (equivalent(storage.small[i], value)) {
+      if (equivalent(smallData()[i], value)) {
         return i;
       }
     }
@@ -74,7 +79,7 @@ class SmallUnorderedSet {
       auto* newSet = new std::unordered_set<T, Hash, KeyEqual>();
       newSet->reserve(smallSize + 1);
       for (std::size_t i = 0; i < smallSize; i++) {
-        newSet->insert(std::move(storage.small[i]));
+        newSet->insert(std::move(smallData()[i]));
       }
       destroySmallElements();
 
@@ -85,10 +90,9 @@ class SmallUnorderedSet {
 
   void copyFrom(const SmallUnorderedSet& other) {
     if (other.isSmall()) {
-      constructSmall();
       smallSize = other.smallSize;
       for (std::size_t i = 0; i < smallSize; i++) {
-        std::construct_at(smallData() + i, other.storage.small[i]);
+        std::construct_at(smallData() + i, other.smallData()[i]);
       }
     } else {
       storage.large = new std::unordered_set<T, Hash, KeyEqual>(*other.storage.large);
@@ -98,17 +102,15 @@ class SmallUnorderedSet {
 
   void moveFrom(SmallUnorderedSet&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
     if (other.isSmall()) {
-      constructSmall();
       smallSize = other.smallSize;
       for (std::size_t i = 0; i < smallSize; i++) {
-        std::construct_at(smallData() + i, std::move(other.storage.small[i]));
+        std::construct_at(smallData() + i, std::move(other.smallData()[i]));
       }
       other.destroySmallElements();
       other.smallSize = 0;
     } else {
       storage.large = other.storage.large;
       smallSize = N + 1;
-      other.constructSmall();
       other.smallSize = 0;
     }
   }
@@ -155,7 +157,7 @@ public:
     const_iterator() = default;
 
     reference operator*() const noexcept {
-      return isSmall() ? owner->storage.small[index] : *largeIt;
+      return isSmall() ? owner->smallData()[index] : *largeIt;
     }
 
     pointer operator->() const noexcept {
@@ -194,7 +196,6 @@ public:
   using iterator = const_iterator;
 
   SmallUnorderedSet() {
-    constructSmall();
   }
 
   ~SmallUnorderedSet() noexcept {
@@ -286,7 +287,7 @@ public:
       if (index == smallSize) {
         return 0;
       }
-      storage.small[index] = std::move(storage.small[smallSize - 1]);
+      smallData()[index] = std::move(smallData()[smallSize - 1]);
       std::destroy_at(smallData() + (smallSize - 1));
       smallSize--;
       return 1;
@@ -297,7 +298,6 @@ public:
 
   void clear() {
     destroy();
-    constructSmall();
     smallSize = 0;
   }
 
@@ -348,7 +348,7 @@ private:
     }
 
     if (smallSize < N) {
-      storage.small[smallSize] = std::forward<U>(value);
+      std::construct_at(smallData() + smallSize, std::forward<U>(value));
       smallSize++;
       return {iterator(this, smallSize - 1), true};
     }

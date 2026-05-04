@@ -1,6 +1,9 @@
-default: test1 benchmark
+default: test1 test2 benchmark
 
 test1: test1.cpp SmallSet.h git_describe.h
+	g++ -std=c++26 -O3 -Wall -g -o$@ $<
+
+test2: test2.cpp SmallUnorderedSet.h git_describe.h
 	g++ -std=c++26 -O3 -Wall -g -o$@ $<
 
 benchmark: benchmark.cpp SmallSet.h git_describe.h
