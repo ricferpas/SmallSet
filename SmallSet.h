@@ -1,5 +1,4 @@
 #pragma once
-#include <array>
 #include <cstddef>
 #include <initializer_list>
 #include <iterator>
@@ -10,9 +9,19 @@
 
 template <typename T, std::size_t N, typename Compare = std::less<T>>
 class SmallSet {
+  struct SmallStorage {
+    alignas(T) unsigned char bytes[sizeof(T) * N];
+  };
+
   union Storage {
-    std::array<T, N> small;
+    SmallStorage small;
     std::set<T, Compare>* large;
+
+    Storage() {
+    }
+
+    ~Storage() {
+    }
   } storage;
 
   // smallSize <= N  -> small mode
@@ -24,15 +33,11 @@ class SmallSet {
   }
 
   T* smallData() noexcept {
-    return storage.small.data();
+    return reinterpret_cast<T*>(storage.small.bytes);
   }
 
   const T* smallData() const noexcept {
-    return storage.small.data();
-  }
-
-  void constructSmall() {
-    std::construct_at(&storage.small);
+    return reinterpret_cast<const T*>(storage.small.bytes);
   }
 
   void destroySmallElements() noexcept {
@@ -55,7 +60,7 @@ class SmallSet {
     if (isSmall()) {
       auto* newSet = new std::set<T, Compare>();          
       for (std::size_t i = 0; i < smallSize; ++i) {
-        newSet->insert(std::move(storage.small[i]));
+        newSet->insert(std::move(smallData()[i]));
       }
       destroySmallElements();
 
@@ -66,10 +71,9 @@ class SmallSet {
 
   void copyFrom(const SmallSet& other) {
     if (other.isSmall()) {
-      constructSmall();
       smallSize = other.smallSize;
       for (std::size_t i = 0; i < smallSize; ++i) {
-        std::construct_at(smallData() + i, other.storage.small[i]);
+        std::construct_at(smallData() + i, other.smallData()[i]);
       }
     } else {
       storage.large = new std::set<T, Compare>(*other.storage.large);
@@ -79,17 +83,15 @@ class SmallSet {
 
   void moveFrom(SmallSet&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
     if (other.isSmall()) {
-      constructSmall();
       smallSize = other.smallSize;
       for (std::size_t i = 0; i < smallSize; ++i) {
-        std::construct_at(smallData() + i, std::move(other.storage.small[i]));
+        std::construct_at(smallData() + i, std::move(other.smallData()[i]));
       }
       other.destroySmallElements();
       other.smallSize = 0;
     } else {
       storage.large = other.storage.large;
       smallSize = N + 1;
-      other.constructSmall();
       other.smallSize = 0;
     }
   }
@@ -136,7 +138,7 @@ public:
     const_iterator() = default;
 
     reference operator*() const noexcept {
-      return isSmall() ? owner->storage.small[index] : *largeIt;
+      return isSmall() ? owner->smallData()[index] : *largeIt;
     }
 
     pointer operator->() const noexcept {
@@ -175,7 +177,6 @@ public:
   using iterator = const_iterator;
 
   SmallSet() {
-    constructSmall();
   }
 
   ~SmallSet() noexcept {
@@ -272,7 +273,7 @@ public:
         return 0;
       } else {
         for (std::size_t i = index + 1; i < smallSize; ++i) {
-          storage.small[i - 1] = std::move(storage.small[i]);
+          smallData()[i - 1] = std::move(smallData()[i]);
         }
         std::destroy_at(smallData() + (smallSize - 1));
         --smallSize;
@@ -285,7 +286,6 @@ public:
 
   void clear() {
     destroy();
-    constructSmall();
     smallSize = 0;
   }
 
@@ -343,7 +343,7 @@ private:
     while (count > 0) {
       const std::size_t step = count / 2;
       const std::size_t current = first + step;
-      if (lessThan(storage.small[current], value)) {
+      if (lessThan(smallData()[current], value)) {
         first = current + 1;
         count -= step + 1;
       } else {
@@ -356,7 +356,7 @@ private:
 
   [[nodiscard]] std::size_t findSmall(const T& value) const {
     const std::size_t index = lowerBoundSmall(value);
-    if (index < smallSize && equivalent(storage.small[index], value)) {
+    if (index < smallSize && equivalent(smallData()[index], value)) {
       return index;
     }
     return smallSize;
@@ -370,15 +370,23 @@ private:
     }
 
     const std::size_t index = lowerBoundSmall(value);
-    if (index < smallSize && equivalent(storage.small[index], value)) {
+    if (index < smallSize && equivalent(smallData()[index], value)) {
       return {iterator(this, index), false};
     }
 
     if (smallSize < N) {
       for (std::size_t i = smallSize; i > index; --i) {
-        storage.small[i] = std::move(storage.small[i - 1]);
+        if (i < smallSize) {
+          smallData()[i] = std::move(smallData()[i - 1]);
+        } else {
+          std::construct_at(smallData() + i, std::move(smallData()[i - 1]));
+        }
       }
-      storage.small[index] = std::forward<U>(value);
+      if (index < smallSize) {
+        smallData()[index] = std::forward<U>(value);
+      } else {
+        std::construct_at(smallData() + index, std::forward<U>(value));
+      }
       ++smallSize;
       return {iterator(this, index), true};
     }
